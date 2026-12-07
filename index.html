@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="X-UA-Compatible" content="IE=Edge">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unterrichts-Timer</title>
+<!-- Office.js wird nur für die PowerPoint-Einbindung gebraucht. Offline/ im Browser läuft der Timer auch ohne. -->
+<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+<style>
+  :root {
+    --bg:#14161a; --fg:#f4f5f7; --muted:#8b919a; --btn:#262a31; --btn-hover:#323741;
+    --accent:#34b27b; --warn:#f0a030; --danger:#e5484d; --track:#2a2e35;
+  }
+  body.light {
+    --bg:#ffffff; --fg:#16181b; --muted:#6b7078; --btn:#eceef1; --btn-hover:#dfe2e6;
+    --accent:#1f9d63; --warn:#d98a12; --danger:#d93036; --track:#e4e6ea;
+  }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; }
+  body {
+    background:var(--bg); color:var(--fg);
+    font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+    overflow:hidden; user-select:none;
+  }
+  #app { height:100vh; display:flex; flex-direction:column; padding:2vh 3vw; gap:1.5vh; }
+
+  #label {
+    width:100%; background:transparent; border:none; outline:none; color:var(--fg);
+    font:inherit; font-weight:600; text-align:center; font-size:clamp(12px, 6vh, 40px);
+    padding:0; user-select:text;
+  }
+  #label::placeholder { color:var(--muted); font-weight:400; opacity:.7; }
+  body.running #label:placeholder-shown { visibility:hidden; }
+
+  .center { flex:1; min-height:0; display:flex; flex-direction:column; align-items:center; justify-content:center; }
+  #time {
+    font-weight:700; line-height:1; font-variant-numeric:tabular-nums; letter-spacing:-.02em;
+    font-size:min(30vw, 45vh); cursor:pointer; transition:color .3s;
+  }
+  body.running #time { cursor:default; }
+  #timeEdit {
+    width:min(80vw, 6.5ch); font:inherit; font-weight:700; font-size:min(24vw, 36vh); text-align:center;
+    background:var(--btn); color:var(--fg); border:2px solid var(--accent); border-radius:12px; outline:none;
+    font-variant-numeric:tabular-nums; user-select:text;
+  }
+  #hint { color:var(--muted); font-size:clamp(10px, 3vh, 15px); margin-top:.6vh; }
+  body.running #hint, body:not(.setup) #hint { visibility:hidden; }
+  #banner { display:none; color:var(--danger); font-weight:700; font-size:clamp(14px, 8vh, 48px); margin-top:.5vh; }
+  body.done #banner { display:block; animation:pulse 1s ease-in-out infinite; }
+  body.done #hint { display:none; }
+
+  body.warn #time { color:var(--warn); }
+  body.danger #time, body.done #time { color:var(--danger); }
+
+  .bar { height:clamp(8px, 3.5vh, 22px); background:var(--track); border-radius:999px; overflow:hidden; flex-shrink:0; }
+  #fill { height:100%; width:100%; background:var(--accent); border-radius:999px; transition:width .25s linear, background .3s; }
+  body.warn #fill { background:var(--warn); }
+  body.danger #fill, body.done #fill { background:var(--danger); }
+
+  .controls { display:flex; flex-direction:column; gap:1vh; transition:opacity .3s; flex-shrink:0; }
+  body.running .controls { opacity:.22; }
+  body.running .controls:hover { opacity:1; }
+  .row { display:flex; flex-wrap:wrap; justify-content:center; gap:clamp(4px, 1vw, 10px); }
+  button {
+    font:inherit; font-size:clamp(11px, 3.4vh, 18px); font-weight:600; color:var(--fg);
+    background:var(--btn); border:none; border-radius:10px; padding:.45em .9em; cursor:pointer; min-width:3em;
+  }
+  button:hover { background:var(--btn-hover); }
+  button.primary { background:var(--accent); color:#fff; min-width:6.5em; }
+  button.primary:hover { filter:brightness(1.08); }
+  button.small { font-weight:500; color:var(--muted); }
+  button.active { outline:2px solid var(--accent); outline-offset:-2px; }
+  .hidden { display:none !important; }
+
+  @keyframes pulse { 50% { opacity:.35; } }
+
+  /* Sehr kleiner Platz auf der Folie: nur Zeit, Balken und Hauptknöpfe */
+  @media (max-height:260px) { .presets, #label, #hint, .extras { display:none !important; } }
+  @media (max-height:150px) { .controls { display:none; } }
+</style>
+</head>
+<body class="setup">
+<div id="app">
+  <input id="label" type="text" maxlength="60" placeholder="Titel (optional), z. B. Einzelarbeit Aufgabe 2" spellcheck="false">
+
+  <div class="center">
+    <div id="time" title="Klicken, um die Zeit einzugeben">5:00</div>
+    <input id="timeEdit" class="hidden" type="text" inputmode="numeric" autocomplete="off">
+    <div id="hint">Zeit anklicken zum Eintippen (z. B. 7 oder 4:30)</div>
+    <div id="banner">Zeit ist um!</div>
+  </div>
+
+  <div class="bar"><div id="fill"></div></div>
+
+  <div class="controls">
+    <div class="row presets">
+      <button data-min="1">1</button><button data-min="2">2</button><button data-min="3">3</button>
+      <button data-min="5">5</button><button data-min="10">10</button><button data-min="15">15</button>
+      <button data-min="20">20</button><button data-min="30">30 min</button>
+    </div>
+    <div class="row">
+      <button id="minus" title="1 Minute weniger">−1</button>
+      <button id="toggle" class="primary">Start</button>
+      <button id="plus" title="1 Minute mehr">+1</button>
+      <button id="reset" title="Zurücksetzen">↺</button>
+    </div>
+    <div class="row extras">
+      <button id="sound" class="small">Ton: an</button>
+      <button id="theme" class="small">Hell</button>
+      <button id="fullscreen" class="small hidden">Vollbild</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var KEY = 'unterrichtsTimer';
+  var MIN_SEC = 5, MAX_SEC = 180 * 60;
+
+  var baseSec = 300;              // eingestellte Zeit (wird gespeichert)
+  var durationMs = baseSec * 1000;// aktuelle Gesamtdauer (inkl. +/- während des Laufs)
+  var remainingMs = durationMs;   // Restzeit, wenn pausiert
+  var endAt = 0, running = false, alerted = false;
+  var prefs = { label: '', theme: 'dark', sound: true };
+  var inOffice = false, audioCtx = null, saveTimer = null;
+
+  var body = document.body;
+  var els = {
+    label: $('label'), time: $('time'), timeEdit: $('timeEdit'), fill: $('fill'),
+    toggle: $('toggle'), sound: $('sound'), theme: $('theme'), fullscreen: $('fullscreen')
+  };
+
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function rem() { return running ? endAt - Date.now() : remainingMs; }
+  function mmss(totalSec) {
+    var m = Math.floor(totalSec / 60), s = totalSec % 60;
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  // ---------- Anzeige ----------
+  function render() {
+    var r = rem();
+    var over = r <= 0 && (running || remainingMs <= 0);
+    var setup = !running && remainingMs === durationMs;
+
+    if (running && r <= 0 && !alerted) { alerted = true; gong(); }
+
+    els.time.textContent = over ? '+' + mmss(Math.floor(-r / 1000)) : mmss(Math.ceil(r / 1000));
+    var frac = clamp(r / durationMs, 0, 1);
+    els.fill.style.width = (frac * 100).toFixed(2) + '%';
+
+    var warnAt = durationMs >= 300000 ? 60000 : durationMs * 0.2;
+    var dangerAt = durationMs >= 30000 ? 10000 : 0;
+    body.classList.toggle('running', running);
+    body.classList.toggle('setup', setup);
+    body.classList.toggle('done', over);
+    body.classList.toggle('danger', !over && r <= dangerAt);
+    body.classList.toggle('warn', !over && r > dangerAt && r <= warnAt);
+
+    els.toggle.textContent = running ? 'Pause' : (setup || over ? 'Start' : 'Weiter');
+    document.title = (over ? 'Zeit ist um' : els.time.textContent) + ' – Timer';
+
+    var activeMin = setup && baseSec % 60 === 0 ? baseSec / 60 : -1;
+    var presets = document.querySelectorAll('[data-min]');
+    for (var i = 0; i < presets.length; i++) {
+      presets[i].classList.toggle('active', +presets[i].getAttribute('data-min') === activeMin);
+    }
+  }
+
+  // ---------- Steuerung ----------
+  function setDuration(sec) {
+    baseSec = clamp(Math.round(sec), MIN_SEC, MAX_SEC);
+    durationMs = baseSec * 1000; remainingMs = durationMs;
+    running = false; alerted = false;
+    scheduleSave(); render();
+  }
+  function toggle() {
+    if (running) {
+      remainingMs = endAt - Date.now(); running = false;
+    } else {
+      if (remainingMs <= 0) { durationMs = baseSec * 1000; remainingMs = durationMs; alerted = false; }
+      unlockAudio();
+      endAt = Date.now() + remainingMs; running = true;
+    }
+    render();
+  }
+  function reset() {
+    running = false; alerted = false;
+    durationMs = baseSec * 1000; remainingMs = durationMs; render();
+  }
+  function adjust(deltaSec) {
+    var d = deltaSec * 1000;
+    if (!running && remainingMs === durationMs) { setDuration(baseSec + deltaSec); return; }
+    if (running) {
+      endAt = Math.max(Date.now(), endAt + d);
+      var r = endAt - Date.now();
+      if (r > durationMs) durationMs = r;
+      if (r > 0) alerted = false;
+    } else {
+      remainingMs = Math.max(0, remainingMs + d);
+      if (remainingMs > durationMs) durationMs = remainingMs;
+      if (remainingMs > 0) alerted = false;
+    }
+    render();
+  }
+
+  // ---------- Zeit eintippen ----------
+  function parseTime(v) {
+    v = String(v).trim().replace(',', '.');
+    var m = v.match(/^(\d{1,3})\s*[:.]\s*(\d{1,2})$/);
+    if (m) return (+m[1]) * 60 + (+m[2]);
+    if (/^\d{1,3}$/.test(v)) return (+v) * 60;
+    return null;
+  }
+  function openEdit() {
+    if (running) return;
+    els.timeEdit.value = mmss(baseSec);
+    els.time.classList.add('hidden'); els.timeEdit.classList.remove('hidden');
+    els.timeEdit.focus(); els.timeEdit.select();
+  }
+  function closeEdit(commit) {
+    if (els.timeEdit.classList.contains('hidden')) return;
+    if (commit) { var s = parseTime(els.timeEdit.value); if (s !== null && s > 0) setDuration(s); }
+    els.timeEdit.classList.add('hidden'); els.time.classList.remove('hidden');
+    render();
+  }
+
+  // ---------- Ton (ohne Dateien, per Web Audio) ----------
+  function unlockAudio() {
+    try {
+      if (!audioCtx) { var AC = window.AudioContext || window.webkitAudioContext; if (AC) audioCtx = new AC(); }
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    } catch (e) {}
+  }
+  function gong() {
+    if (!prefs.sound || !audioCtx) return;
+    try {
+      var t0 = audioCtx.currentTime;
+      [0, 0.7, 1.4].forEach(function (off) {
+        [660, 990].forEach(function (f, i) {
+          var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+          o.type = 'sine'; o.frequency.value = f;
+          g.gain.setValueAtTime(0.0001, t0 + off);
+          g.gain.exponentialRampToValueAtTime(i ? 0.12 : 0.3, t0 + off + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.0001, t0 + off + 1.2);
+          o.connect(g); g.connect(audioCtx.destination);
+          o.start(t0 + off); o.stop(t0 + off + 1.25);
+        });
+      });
+    } catch (e) {}
+  }
+
+  // ---------- Einstellungen merken (pro Folie in PowerPoint, sonst im Browser) ----------
+  function data() { return { durationSec: baseSec, label: prefs.label, theme: prefs.theme, sound: prefs.sound }; }
+  function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(save, 400); }
+  function save() {
+    if (inOffice) {
+      try { var s = Office.context.document.settings; s.set(KEY, data()); s.saveAsync(function () {}); } catch (e) {}
+    } else {
+      try { localStorage.setItem(KEY, JSON.stringify(data())); } catch (e) {}
+    }
+  }
+  function load(d) {
+    if (!d || typeof d !== 'object') return;
+    if (d.durationSec) { baseSec = clamp(+d.durationSec || 300, MIN_SEC, MAX_SEC); durationMs = baseSec * 1000; remainingMs = durationMs; }
+    if (typeof d.label === 'string') prefs.label = d.label;
+    if (d.theme === 'light' || d.theme === 'dark') prefs.theme = d.theme;
+    if (typeof d.sound === 'boolean') prefs.sound = d.sound;
+  }
+  function loadLocal() { try { load(JSON.parse(localStorage.getItem(KEY) || 'null')); } catch (e) {} }
+  function applyPrefs() {
+    els.label.value = prefs.label;
+    body.classList.toggle('light', prefs.theme === 'light');
+    els.theme.textContent = prefs.theme === 'light' ? 'Dunkel' : 'Hell';
+    els.sound.textContent = prefs.sound ? 'Ton: an' : 'Ton: aus';
+    els.fullscreen.classList.toggle('hidden', inOffice || !document.fullscreenEnabled);
+    render();
+  }
+
+  // ---------- Events ----------
+  function onBtn(el, fn) { el.addEventListener('click', function () { fn(); el.blur(); }); }
+  onBtn(els.toggle, toggle);
+  onBtn($('reset'), reset);
+  onBtn($('plus'), function () { adjust(60); });
+  onBtn($('minus'), function () { adjust(-60); });
+  onBtn(els.sound, function () { prefs.sound = !prefs.sound; unlockAudio(); applyPrefs(); scheduleSave(); });
+  onBtn(els.theme, function () { prefs.theme = prefs.theme === 'light' ? 'dark' : 'light'; applyPrefs(); scheduleSave(); });
+  onBtn(els.fullscreen, function () {
+    if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen();
+  });
+  var presetBtns = document.querySelectorAll('[data-min]');
+  for (var i = 0; i < presetBtns.length; i++) {
+    (function (b) { onBtn(b, function () { setDuration(+b.getAttribute('data-min') * 60); }); })(presetBtns[i]);
+  }
+  els.time.addEventListener('click', openEdit);
+  els.timeEdit.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); closeEdit(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); closeEdit(false); }
+    e.stopPropagation();
+  });
+  els.timeEdit.addEventListener('blur', function () { closeEdit(true); });
+  els.label.addEventListener('input', function () { prefs.label = els.label.value; scheduleSave(); });
+  els.label.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === 'Escape') els.label.blur(); e.stopPropagation(); });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.target && e.target.tagName === 'INPUT') return;
+    if (e.key === ' ') { e.preventDefault(); toggle(); }
+    else if (e.key === 'r' || e.key === 'R') reset();
+    else if (e.key === '+') adjust(60);
+    else if (e.key === '-') adjust(-60);
+  });
+
+  // ---------- Start ----------
+  loadLocal(); applyPrefs();
+  setInterval(render, 200);
+  if (typeof Office !== 'undefined' && Office.onReady) {
+    Office.onReady(function (info) {
+      inOffice = !!(info && info.host);
+      if (inOffice) { try { load(Office.context.document.settings.get(KEY)); } catch (e) {} }
+      applyPrefs();
+    });
+  }
+})();
+</script>
+</body>
+</html>
