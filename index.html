@@ -100,6 +100,10 @@
   }
   body.running.show-controls .controls { opacity:1; pointer-events:auto; transform:translate(-50%, 0); }
 
+  /* Präsentationsmodus (PowerPoint-Bildschirmpräsentation): nichts zeigen, was nur zum Einrichten da ist */
+  body.present #label:placeholder-shown, body.present #hint, body.present .tools { display:none !important; }
+  body.present #label { pointer-events:none; }
+
   @keyframes pulse { 50% { opacity:.35; } }
 
   /* Kleiner Kasten auf der Folie: nur das Nötigste */
@@ -363,13 +367,24 @@
     else if (e.key === '-') adjust(-60);
   });
 
+  // ---------- Bearbeiten vs. Präsentieren erkennen ("read" = Bildschirmpräsentation) ----------
+  function setView(v) { body.classList.toggle('present', v === 'read'); }
+  function watchView() {
+    try {
+      Office.context.document.getActiveViewAsync(function (r) {
+        if (r.status === Office.AsyncResultStatus.Succeeded) setView(r.value);
+      });
+      Office.context.document.addHandlerAsync(Office.EventType.ActiveViewChanged, function (a) { setView(a.activeView); });
+    } catch (e) {}
+  }
+
   // ---------- Start ----------
   loadLocal(); applyPrefs();
   setInterval(render, 200);
   if (typeof Office !== 'undefined' && Office.onReady) {
     Office.onReady(function (info) {
       inOffice = !!(info && info.host);
-      if (inOffice) { try { load(Office.context.document.settings.get(KEY)); } catch (e) {} }
+      if (inOffice) { try { load(Office.context.document.settings.get(KEY)); } catch (e) {} watchView(); }
       applyPrefs();
     });
   }
