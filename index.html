@@ -18,7 +18,7 @@
   }
   * { box-sizing:border-box; }
   html, body { margin:0; height:100%; }
-  /* Die Fläche neben dem Kreis ist durchsichtig bzw. bekommt per JS die gewählte Eckenfarbe */
+  /* Die Fläche neben dem Kreis bekommt per JS die Eckenfarbe (Standard: Weiß) */
   body {
     background:transparent; color:var(--fg);
     font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
@@ -397,8 +397,8 @@
     els.label.value = prefs.label; fitLabel();
     body.classList.toggle('light', prefs.theme === 'light');
     body.classList.toggle('standalone', !inOffice);
-    // Leer = durchsichtig (wo PowerPoint das nicht kann, erscheint Weiß)
-    body.style.background = inOffice ? prefs.corner : '';
+    // PowerPoint kann hier nicht durchsichtig: ohne eigene Farbe wäre die Fläche dunkelgrau, deshalb Weiß als Standard
+    body.style.background = inOffice ? (prefs.corner || '#ffffff') : '';
     els.corner.value = prefs.corner || '#ffffff';
     els.cornerTool.classList.toggle('hidden', !inOffice);
     els.fullscreen.classList.toggle('hidden', inOffice || !document.fullscreenEnabled);
